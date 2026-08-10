@@ -47,7 +47,7 @@ ethtool
 hostnamectl set-hostname master
 cat >> /etc/hosts <<EOF
 127.0.0.1 localhost
-172.31.23.78 master
+172.31.35.250 master
 EOF
 
 mkdir -p \
@@ -60,20 +60,22 @@ mkdir -p \
 /etc/systemd/system
 
 
-cd /usr/local/bin
+cd /usr/local/bin # A directory in the system PATH where locally-installed binaries go — so you can run them by name (e.g. kube-apiserver) from any directory without typing the full path.
 
-wget https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kube-apiserver
+wget https://dl.k8s.io/v1.36.2/bin/linux/amd64/kube-apiserver
 
-wget https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kube-controller-manager
+wget https://dl.k8s.io/v1.36.2/bin/linux/amd64/kube-controller-manager
 
-wget https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kube-scheduler
+wget https://dl.k8s.io/v1.36.2/bin/linux/amd64/kube-scheduler
 
-wget https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kubectl
+wget https://dl.k8s.io/v1.36.2/bin/linux/amd64/kubectl 
 
-wget https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kubelet
+wget https://dl.k8s.io/v1.36.2/bin/linux/amd64/kubelet 
 
-wget https://dl.k8s.io/release/v1.34.0/bin/linux/amd64/kube-proxy
+wget https://dl.k8s.io/v1.36.2/bin/linux/amd64/kube-proxy
 
+cd/usr/local/bin  # this is where the executable binaries lives in the local machine.
+ls -ltr
 chmod +x *
 cd /tmp
 
@@ -90,7 +92,7 @@ chmod +x /usr/local/bin/etcd*
 cd /etc/kubernetes/pki
 
 
-openssl genrsa -out ca.key 4096
+openssl genrsa -out ca.key 4096 #signing certificate key
 
 openssl req \
 -x509 \
@@ -100,11 +102,17 @@ openssl req \
 -sha256 \
 -days 3650 \
 -subj "/CN=Kubernetes-CA" \
--out ca.crt
+-out ca.crt # This is a self sign certificate
 
-openssl x509 -in ca.crt -text -noout
+openssl x509 -in ca.crt -text -noout # This command does is check the self sign certificate correctly
 
 ls
+
+###############################################################
+#etcd private key
+###############################################################
+
+openssl genrsa -out etcd.key 4096
 
 
 cat > etcd.cnf <<EOF
@@ -118,17 +126,20 @@ subjectAltName=@alt_names
 DNS.1=master
 DNS.2=localhost
 
-IP.1=172.31.22.23
+IP.1=172.31.35.250
 IP.2=127.0.0.1
 EOF
 
-openssl genrsa -out etcd.key 4096
 
 openssl req \
 -new \
 -key etcd.key \
 -subj "/CN=etcd" \
 -out etcd.csr
+
+
+
+
 
 openssl x509 \
 -req \
@@ -139,12 +150,15 @@ openssl x509 \
 -out etcd.crt \
 -days 3650 \
 -sha256 \
--extfile etcd.cnf
-
+-extfile etcd.cnf #In this step we will create etcd database certificate and it will be approved by ca.crt
 
 
 openssl x509 -text -noout -in etcd.crt
 
+
+###############################################################
+#API Server certificates
+###############################################################
 
 openssl genrsa -out apiserver.key 4096
 
@@ -160,14 +174,19 @@ subjectAltName=@alt_names
 DNS.1=kubernetes
 DNS.2=kubernetes.default
 DNS.3=kubernetes.default.svc
-DNS.4=kubernetes.default.svc.cluster.local
+DNS.4=kubernetes.default.svc.cluster.localETCDCTL_API=3 etcdctl \
+--endpoints=https://127.0.0.1:2379 \
+--cacert=/etc/kubernetes/pki/ca.crt \
+--cert=/etc/kubernetes/pki/etcd.crt \
+--key=/etc/kubernetes/pki/etcd.key \
+del test
 DNS.5=master
 DNS.6=localhost
 
-IP.1=10.96.0.1
-IP.2=172.31.23.78
-IP.3=127.0.0.1
-EOF
+IP.1=10.96.0.1 #This is CLusterIP for the services  
+IP.2=172.31.35.250 # This is the node IP where our API server will run
+IP.3=127.0.0.1 # This is the local IP
+EOF #Basically this is the san certificate. It is used to bake the information from which addresses the api will allow to connect. If anything outside of this given address tries to connect the api will reject the connection.
 
 
 openssl req \
@@ -186,18 +205,19 @@ openssl x509 \
 -out apiserver.crt \
 -days 3650 \
 -sha256 \
--extfile apiserver.cnf
+-extfile apiserver.cnf #Api server certificate
 
 
 openssl x509 -text -noout -in apiserver.crt
 
-openssl genrsa -out admin.key 4096
+
+openssl genrsa -out admin.key 4096 #This is the user key for api. It says which user we wants to talk with API. In this case user is Admin.
 
 openssl req \
 -new \
 -key admin.key \
 -subj "/CN=admin/O=system:masters" \
--out admin.csr
+-out admin.csr #This is the admin key csr.
 
 openssl x509 \
 -req \
@@ -206,7 +226,12 @@ openssl x509 \
 -CAkey ca.key \
 -CAcreateserial \
 -out admin.crt \
--days 3650
+-days 3650 #This is the admin certificate.
+
+
+###############################################################
+#Kube Controller Manager Certificates
+###############################################################
 
 openssl genrsa -out controller-manager.key 4096
 
@@ -225,6 +250,11 @@ openssl x509 \
 -out controller-manager.crt \
 -days 3650
 
+
+###############################################################
+# Scheduler Certificate
+###############################################################
+
 openssl genrsa -out scheduler.key 4096
 
 openssl req \
@@ -242,6 +272,11 @@ openssl x509 \
 -out scheduler.crt \
 -days 3650
 
+###############################################################
+# Scheduler Kubelet
+###############################################################
+
+
 openssl genrsa -out kubelet.key 4096
 
 cat > kubelet.cnf <<EOF
@@ -255,7 +290,7 @@ subjectAltName=@alt_names
 
 DNS.1=master
 
-IP.1=172.31.23.78
+IP.1=172.31.35.250
 IP.2=127.0.0.1
 EOF
 
@@ -275,6 +310,12 @@ openssl x509 \
 -days 3650 \
 -extfile kubelet.cnf
 
+
+###############################################################
+# Service Account key
+###############################################################
+
+
 openssl genrsa -out service-account.key 4096
 
 openssl rsa \
@@ -285,13 +326,28 @@ openssl rsa \
 ls -lh
 
 which etcd
+
 etcd --version
+
 mkdir -p /var/lib/etcd
+
 chmod 700 /var/lib/etcd
+
 ls -ld /var/lib/etcd
-useradd -r -s /sbin/nologin etcd
-chown -R etcd:etcd /var/lib/etcd
-ls /etc/kubernetes/pki
+
+useradd -r -s /sbin/nologin etcd #allowing user to use etcd
+
+chown -R etcd:etcd /var/lib/etcd 
+
+
+ls /etc/kubernetes/pki #List all certificates.
+
+
+
+###############################################################
+# ETCD Databased Configuration file
+###############################################################
+
 cat > /etc/systemd/system/etcd.service <<EOF
 [Unit]
 Description=etcd
@@ -305,11 +361,11 @@ Type=simple
 ExecStart=/usr/local/bin/etcd \
   --name=master \
   --data-dir=/var/lib/etcd \
-  --listen-client-urls=https://127.0.0.1:2379,https://172.31.23.78:2379 \
-  --advertise-client-urls=https://172.31.23.78:2379 \
-  --listen-peer-urls=https://172.31.23.78:2380 \
-  --initial-advertise-peer-urls=https://172.31.23.78:2380 \
-  --initial-cluster=master=https://172.31.23.78:2380 \
+  --listen-client-urls=https://127.0.0.1:2379,https://172.31.35.250:2379 \
+  --advertise-client-urls=https://172.31.35.250:2379 \
+  --listen-peer-urls=https://172.31.35.250:2380 \
+  --initial-advertise-peer-urls=https://172.31.35.250:2380 \
+  --initial-cluster=master=https://172.31.35.250:2380 \
   --initial-cluster-state=new \
   --initial-cluster-token=kubernetes \
   --client-cert-auth=true \
@@ -329,9 +385,24 @@ LimitNOFILE=40000
 WantedBy=multi-user.target
 EOF
 
+###############################################################
+# Systemd and Daemon-reload
+###############################################################
 systemctl daemon-reload
+
 systemctl enable etcd
+
 systemctl start etcd
+
+# This is the systemd configurations only and it is very safe and it is stored in the images.
+
+###############################################################
+# ETCD checking in the database.
+###############################################################
+
+
+
+
 
 ETCDCTL_API=3 etcdctl \
 --endpoints=https://127.0.0.1:2379 \
@@ -340,6 +411,10 @@ ETCDCTL_API=3 etcdctl \
 --key=/etc/kubernetes/pki/etcd.key \
 endpoint health
 
+
+
+
+
 ETCDCTL_API=3 etcdctl \
 --endpoints=https://127.0.0.1:2379 \
 --cacert=/etc/kubernetes/pki/ca.crt \
@@ -347,12 +422,21 @@ ETCDCTL_API=3 etcdctl \
 --key=/etc/kubernetes/pki/etcd.key \
 member list
 
+
+
+
+
 ETCDCTL_API=3 etcdctl \
 --endpoints=https://127.0.0.1:2379 \
 --cacert=/etc/kubernetes/pki/ca.crt \
 --cert=/etc/kubernetes/pki/etcd.crt \
 --key=/etc/kubernetes/pki/etcd.key \
 put test hello
+
+
+
+
+
 
 ETCDCTL_API=3 etcdctl \
 --endpoints=https://127.0.0.1:2379 \
@@ -362,6 +446,10 @@ ETCDCTL_API=3 etcdctl \
 get test
 
 
+
+
+
+
 ETCDCTL_API=3 etcdctl \
 --endpoints=https://127.0.0.1:2379 \
 --cacert=/etc/kubernetes/pki/ca.crt \
@@ -369,9 +457,25 @@ ETCDCTL_API=3 etcdctl \
 --key=/etc/kubernetes/pki/etcd.key \
 del test
 
+
+
+
+
+
+
+
+
+
+
 systemctl daemon-reload
 systemctl restart etcd
 systemctl status etcd
+
+
+
+
+
+
 
 ls -l /etc/kubernetes/pki
 
