@@ -1,4 +1,4 @@
-# Kubernetes the Hard Way — Manual systemd Build on AWS EC2
+# Kubernetes the Hard Way - Manual systemd Build on AWS EC2
 
 A from-scratch Kubernetes cluster built on AWS EC2 **without kubeadm** — every control plane and worker component is installed as a standalone binary and run as a native `systemd` service, with all certificates hand-generated using OpenSSL. This project was built to understand exactly what kubeadm normally automates: certificate trust chains, static pod vs systemd-managed control planes, kubeconfig contexts, and the networking glue (CNI, kube-proxy, CoreDNS) that makes a cluster actually schedule and route traffic.
 
